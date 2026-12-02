@@ -1,0 +1,24 @@
+// JS reference: fixture -> resolved tree -> PDF bytes.
+import { parseXML } from '/home/user/folio-studio/folio/src/dom.js';
+import { FontRegistry } from '/home/user/folio-studio/folio/src/font/registry.js';
+import { TextLayout, resolveTree } from '/home/user/folio-studio/folio/src/layout.js';
+import { StyleSheet, rootStyle } from '/home/user/folio-studio/folio/src/style.js';
+import { PDFRenderer } from '/home/user/folio-studio/folio/src/render/pdf.js';
+import fs from 'node:fs';
+const fonts = new FontRegistry();
+const D = '/home/user/folio-studio/folio/fonts/';
+fonts.add('Poppins', D + 'Poppins-Regular.ttf', { weight: 400 });
+fonts.add('Poppins', D + 'Poppins-Bold.ttf', { weight: 700 });
+fonts.add('Poppins', D + 'Poppins-Italic.ttf', { weight: 400, style: 'italic' });
+fonts.add('Lora', D + 'Lora-Regular.ttf', { weight: 400 });
+fonts.add('Playfair Display', D + 'PlayfairDisplay-Italic.ttf', { weight: 400, style: 'italic' });
+fonts.alias('sans-serif', 'Poppins');
+fonts.alias('serif', 'Lora');
+const layout = new TextLayout(fonts, { kerning: true });
+const src = fs.readFileSync('/tmp/phptest/pdf_fixture.svg', 'utf8').replace('__IMGFILE__', '/tmp/phptest/sync/imgfile.png');
+const tree = parseXML(src);
+const resolved = resolveTree(tree, rootStyle(), new StyleSheet(tree), layout);
+const r = new PDFRenderer({ fonts, layout, info: { title: 'E2E Tést – ünïcodé', creator: 'ref', date: new Date('2026-01-02T03:04:05Z'), id: '0123456789abcdef0123456789abcdef' } });
+const pdf = r.render([resolved]);
+fs.writeFileSync('/tmp/phptest/pdf_ref.pdf', pdf);
+console.log('ref pdf bytes:', pdf.length);

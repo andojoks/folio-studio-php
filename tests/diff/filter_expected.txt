@@ -1,0 +1,32 @@
+0
+-0
+1,234,567.891
+-9,876.543
+1,000
+-0
+1,000,000,000,000,000,000,000
+123,456,789,012,345,680
+NaN
+∞
+-∞
+$1,234.50
+€1,234.50
+¥1,235
+-$0.00
+-$0.00
+$NaN
+$∞
+2.67
+2.1
+3
+-3
+HÉLLO WÖRLD|héllo wörld
+Hello Brave World
+October 31, 2026
+November 1, 2023
+January 1, 1970
+January 1, 2026
+Invalid Date
+Invalid Date
+Invalid Date
+October 31, 2026

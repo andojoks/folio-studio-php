@@ -1,0 +1,26 @@
+<?php
+require '/app/tests/bootstrap.php';
+use Folio\El;
+use Folio\Font\Registry as FontRegistry;
+use Folio\TextLayout;
+use Folio\TreeResolver;
+use Folio\StyleSheet;
+use Folio\Style;
+use Folio\Render\PdfRenderer;
+$fonts = new FontRegistry();
+$D = '/app/resources/fonts/';
+$fonts->add('Poppins', $D . 'Poppins-Regular.ttf', ['weight' => 400]);
+$fonts->add('Poppins', $D . 'Poppins-Bold.ttf', ['weight' => 700]);
+$fonts->add('Poppins', $D . 'Poppins-Italic.ttf', ['weight' => 400, 'style' => 'italic']);
+$fonts->add('Lora', $D . 'Lora-Regular.ttf', ['weight' => 400]);
+$fonts->add('Playfair Display', $D . 'PlayfairDisplay-Italic.ttf', ['weight' => 400, 'style' => 'italic']);
+$fonts->alias('sans-serif', 'Poppins');
+$fonts->alias('serif', 'Lora');
+$layout = new TextLayout($fonts, true);
+$src = str_replace('__IMGFILE__', '/app/imgfile.png', file_get_contents('/app/fixture.svg'));
+$tree = El::parse($src);
+$resolved = TreeResolver::resolveTree($tree, Style::root(), new StyleSheet($tree), $layout);
+$r = new PdfRenderer(['fonts' => $fonts, 'layout' => $layout, 'info' => ['title' => 'E2E Tést – ünïcodé', 'creator' => 'ref', 'date' => new DateTimeImmutable('2026-01-02T03:04:05Z'), 'id' => '0123456789abcdef0123456789abcdef']]);
+@mkdir('/app/pdfout');
+file_put_contents('/app/pdfout/out.pdf', $r->render([$resolved]));
+echo "php pdf bytes: " . filesize('/app/pdfout/out.pdf') . "\n";
