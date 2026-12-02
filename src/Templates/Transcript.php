@@ -30,10 +30,10 @@ final class Transcript
         return [
             'themes' => self::THEMES,
             'title' => 'Academic transcript',
-            'description' => 'Multi-page official transcript: semester sections, GPA calculation, repeating header, page numbers, watermark and registrar seal. Themes: ink, green.',
+            'description' => 'Multi-page official transcript: semester sections, GPA calculation, repeating header, page numbers, watermark and registrar seal. The institution logo, registrar signature and seal are replaceable image assets from the builder gallery. Themes: ink, green.',
             'docOptions' => ['size' => 'A4', 'margin' => 0, 'title' => 'Academic Transcript'],
             'sample' => [
-                'institution' => 'Northfield University', 'office' => 'Office of the Registrar', 'address' => '12 Garden Avenue, Douala · registrar@northfield.example',
+                'institution' => 'Northfield University', 'logo' => null, 'sealImage' => null, 'registrarSignatureImage' => null, 'office' => 'Office of the Registrar', 'address' => '12 Garden Avenue, Douala · registrar@northfield.example',
                 'student' => ['name' => 'Amara Nkemelu', 'id' => 'NU-20210417', 'dob' => 'March 3, 2003', 'program' => 'B.Sc. Computer Science', 'admitted' => 'September 2021', 'graduated' => 'June 2025', 'degree' => 'Bachelor of Science, First Class Honours'],
                 'semesters' => [
                     ['name' => 'Fall 2021', 'courses' => [['CSC101', 'Introduction to Programming', 4, 'A'], ['MTH101', 'Calculus I', 4, 'A-'], ['PHY101', 'General Physics I', 3, 'B+'], ['ENG101', 'Academic Writing', 3, 'A'], ['STA101', 'Statistics for Scientists', 3, 'B+']]],
@@ -68,6 +68,10 @@ final class Transcript
             $wm = $p->layer('watermark', ['order' => -10]);
             $wm->text('OFFICIAL', $W / 2, 640, ['align' => 'center', 'font' => 'Cinzel', 'bold' => true, 'size' => 130, 'color' => $T['accent'], 'opacity' => 0.045, 'transform' => 'rotate(-32 ' . Fmt::str($W / 2) . ' 640)']);
             if ($first) {
+                // a logo image asset sits centred above the institution name when set
+                if (!empty($d['logo'])) {
+                    $p->image($d['logo'], $W / 2 - 50, 20, 100, 36, ['fit' => 'contain']);
+                }
                 $p->text(mb_strtoupper($d['institution'], 'UTF-8'), $W / 2, 64, ['align' => 'center', 'font' => 'Cinzel', 'bold' => true, 'size' => 24, 'letterSpacing' => 3, 'color' => $T['accent']]);
                 $p->text($d['office'], $W / 2, 86, ['align' => 'center', 'font' => 'Lora', 'italic' => true, 'size' => 13, 'color' => $T['accent2']]);
                 $p->text($d['address'], $W / 2, 104, ['align' => 'center', 'font' => 'Poppins', 'size' => 8.5, 'color' => $T['muted']]);
@@ -147,8 +151,18 @@ final class Transcript
         $y += 92;
         $page->text('Degree conferred: ' . $d['student']['degree'], $L, $y, ['font' => 'Lora', 'italic' => true, 'size' => 12, 'color' => $T['ink']]);
         $sealGold = Kit::goldGradient($page);
-        self::seal($page, $page->width - 120, $y + 60, 46, $sealGold);
-        $page->text($d['registrar'], $L, $y + 66, ['font' => 'Pinyon Script', 'size' => 34, 'color' => $T['accent']]);
+        // a seal image asset replaces the drawn seal when set
+        if (!empty($d['sealImage'])) {
+            $page->image($d['sealImage'], $page->width - 120 - 46, $y + 60 - 46, 92, 92, ['fit' => 'contain']);
+        } else {
+            self::seal($page, $page->width - 120, $y + 60, 46, $sealGold);
+        }
+        // a signature image asset replaces the script signature when set
+        if (!empty($d['registrarSignatureImage'])) {
+            $page->image($d['registrarSignatureImage'], $L, $y + 22, 180, 40, ['fit' => 'contain']);
+        } else {
+            $page->text($d['registrar'], $L, $y + 66, ['font' => 'Pinyon Script', 'size' => 34, 'color' => $T['accent']]);
+        }
         $page->line($L, $y + 76, $L + 200, $y + 76, ['stroke' => $T['ink'], 'strokeWidth' => 0.8]);
         $page->text($d['registrar'] . ', University Registrar', $L, $y + 92, ['font' => 'Poppins', 'size' => 9, 'color' => $T['muted']]);
         $page->text('Issued ' . $d['issued'], $L, $y + 106, ['font' => 'Poppins', 'size' => 9, 'color' => $T['muted']]);

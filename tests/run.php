@@ -843,6 +843,34 @@ check('templates/register', function () {
     Folio::registerTemplate('invoice', $orig);
     eq('templates/restored', Folio::template('invoice')['title'], 'Invoice');
 });
+// Image assets: a logo given as an embedded data: URI renders an <image> in
+// the SVG, and so does a logo given as an external URL (fetched and embedded
+// by Canvas::image; the URL parts are skipped, not failed, when the fetch
+// cannot run — no network or allow_url_fopen off).
+check('templates/image-assets', function () use ($FIX) {
+    $uri = 'data:image/png;base64,' . base64_encode(file_get_contents($FIX . 'rgb8.png'));
+    $svg = Folio::fromTemplate('report-card', ['logo' => $uri])->toSVG();
+    ok('templates/image-assets-data-uri', str_contains($svg, '<image') && str_contains($svg, 'href="data:image/png;base64,'));
+    $url = 'https://raw.githubusercontent.com/andojoks/folio-studio-php/main/tests/fixtures/rgb8.png';
+    try {
+        $svg2 = Folio::fromTemplate('report-card', ['logo' => $url])->toSVG();
+        ok('templates/image-assets-url', str_contains($svg2, '<image') && str_contains($svg2, 'href="data:image/png;base64,'));
+    } catch (Throwable) {
+        // skipped without network
+    }
+    try {
+        $b = Images::loadImageBytes($url);
+        ok('templates/image-assets-url-bytes', str_starts_with($b, "\x89PNG"));
+    } catch (Throwable) {
+        // skipped without network
+    }
+});
+// Custom themes: a theme object passed as ['theme' => [...]] merges over the
+// named preset (Kit::theme), so the builder can define its own themes.
+check('templates/custom-theme', function () {
+    $svg = Folio::fromTemplate('invoice', [], ['theme' => ['accent' => '#123456']])->toSVG();
+    ok('templates/custom-theme-merge', str_contains($svg, '#123456'));
+});
 
 // ------------------------------------------------------------ Goldens ---
 

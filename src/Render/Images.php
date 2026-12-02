@@ -13,7 +13,38 @@ use Folio\Util\Zlib;
 final class Images
 {
     /**
-     * Load bytes from a data: URI or a file path.
+     * Fetch a remote URL, honouring the usual proxy env vars (https_proxy /
+     * HTTPS_PROXY / http_proxy / HTTP_PROXY) when set — PHP's http wrapper
+     * does not read them on its own, and the proxy address must be rewritten
+     * from http://user:pass@host:port to a tcp:// socket with a
+     * Proxy-Authorization header. Returns the bytes, or throws with a clear
+     * message. No proxy is used when no env var is set.
+     */
+    public static function fetchUrl(string $url): string
+    {
+        $proxy = getenv('https_proxy') ?: getenv('HTTPS_PROXY') ?: getenv('http_proxy') ?: getenv('HTTP_PROXY') ?: null;
+        $ctx = null;
+        if ($proxy) {
+            $u = parse_url($proxy);
+            if ($u !== false && isset($u['host'])) {
+                $http = ['proxy' => 'tcp://' . $u['host'] . ':' . ($u['port'] ?? 3128)];
+                if (!empty($u['user'])) {
+                    $http['header'] = 'Proxy-Authorization: Basic ' . base64_encode(urldecode($u['user']) . ':' . urldecode($u['pass'] ?? ''));
+                }
+                $ctx = stream_context_create(['http' => $http]);
+            }
+        }
+        $b = @file_get_contents($url, false, $ctx);
+        if ($b === false) {
+            throw new \RuntimeException('Cannot fetch remote image (check the URL and that allow_url_fopen is on): ' . substr($url, 0, 120));
+        }
+
+        return $b;
+    }
+
+    /**
+     * Load bytes from a data: URI, an http(s) URL or a file path.
+     * Remote URLs are fetched with file_get_contents (needs allow_url_fopen).
      */
     public static function loadImageBytes(string $href): string
     {
@@ -25,7 +56,7 @@ final class Images
             return preg_match('/;base64/i', $meta) ? \Folio\Util\Bytes::fromBase64($body) : rawurldecode($body);
         }
         if (preg_match('/^https?:/i', $href)) {
-            throw new \RuntimeException('Remote images are not fetched. Pass the image bytes or a data: URI: ' . substr($href, 0, 60));
+            return self::fetchUrl($href);
         }
         $b = @file_get_contents($href);
         if ($b === false) {

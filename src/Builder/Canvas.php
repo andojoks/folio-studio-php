@@ -152,6 +152,11 @@ class Canvas
 
     private static function readFile(string $path): string
     {
+        // Remote URLs go through Images::fetchUrl (proxy-aware); local paths
+        // are read directly, as before.
+        if (preg_match('/^https?:/i', $path)) {
+            return Images::fetchUrl($path);
+        }
         $b = @file_get_contents($path);
         if ($b === false) {
             throw new \RuntimeException("Cannot read file \"{$path}\"");
