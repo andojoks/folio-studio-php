@@ -69,6 +69,11 @@ class FolioFactory
             'raw' => $o['raw'] ?? false,
             'fontRegistry' => $o['fontRegistry'] ?? new FontRegistry(),
             'defaultFonts' => $o['defaultFonts'] ?? true,
+            'preset' => $o['preset'] ?? null,
+            'validation' => $o['validation'] ?? null,
+            'pagination' => $o['pagination'] ?? null,
+            'onOverflow' => $o['onOverflow'] ?? null,
+            'missingFont' => $o['missingFont'] ?? null,
         ]);
         $this->fonted($r['doc']);
 
@@ -108,7 +113,7 @@ class FolioFactory
     {
         $cfg = $this->config;
         $doc = [];
-        foreach (['size', 'orientation', 'margin', 'background', 'defaults', 'kerning', 'fontRegistry', 'title', 'author', 'subject', 'keywords', 'creator', 'defaultFonts', 'fonts', 'raw'] as $k) {
+        foreach (['size', 'orientation', 'margin', 'background', 'defaults', 'kerning', 'fontRegistry', 'title', 'author', 'subject', 'keywords', 'creator', 'defaultFonts', 'fonts', 'raw', 'preset', 'validation', 'pagination', 'onOverflow', 'missingFont'] as $k) {
             if (array_key_exists($k, $cfg)) {
                 $doc[$k] = $cfg[$k];
             }

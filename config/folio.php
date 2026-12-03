@@ -39,6 +39,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Document options (see Folio\DocOptions)
+    |--------------------------------------------------------------------------
+    | `preset`: 'strict' (production default), 'lenient', 'single-page'
+    | (certificates, ID cards — must fit one page) or 'draft'. Individual
+    | options override the preset: `validation` ('strict' | 'lenient'),
+    | `pagination` ('auto' | 'off'), `onOverflow` ('error' | 'warn' |
+    | 'clip'), `missingFont` ('error' | 'warn').
+    */
+    // 'preset' => 'strict',
+
+    /*
+    |--------------------------------------------------------------------------
     | Generic family aliases
     |--------------------------------------------------------------------------
     | Map CSS generics to registered families, e.g. 'sans-serif' => 'Brand'.

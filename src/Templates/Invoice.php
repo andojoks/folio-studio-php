@@ -55,7 +55,7 @@ final class Invoice
         $p->circle($W - 150, 170, 90, ['fill' => '#fff', 'opacity' => 0.06]);
         // a logo image asset sits top right, above the company name, when set
         if (!empty($d['logo'])) {
-            $p->image($d['logo'], $R - 150, 22, 150, 36, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['logo'], $R - 150, 22, 150, 36, ['fit' => 'contain']);
         }
         $p->text('INVOICE', $L, 92, ['font' => 'Poppins', 'bold' => true, 'size' => 40, 'color' => '#fff', 'letterSpacing' => 6]);
         $p->text($d['number'], $L, 120, ['font' => 'Poppins', 'size' => 13, 'color' => '#d1fae5', 'letterSpacing' => 1]);

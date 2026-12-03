@@ -77,7 +77,7 @@ final class Certificate
         self::corner($p->group(['transform' => 'translate(' . Fmt::str($W) . ' ' . Fmt::str($H) . ') scale(-1 -1)']), $gold);
         // --- heading
         if (!empty($d['logo'])) {
-            $p->image($d['logo'], $cx - 60, 52, 120, 44, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['logo'], $cx - 60, 52, 120, 44, ['fit' => 'contain']);
         }
         $p->text(mb_strtoupper($d['organization'], 'UTF-8'), $cx, 118, ['align' => 'center', 'font' => 'Cinzel', 'size' => 15, 'letterSpacing' => 5, 'color' => $T['accent'], 'bold' => true]);
         $p->text($d['title'], $cx, 196, ['align' => 'center', 'font' => 'Cinzel', 'size' => 70, 'bold' => true, 'color' => $T['ink'], 'letterSpacing' => 3]);
@@ -94,7 +94,7 @@ final class Certificate
         // --- seal with ribbons (a seal image asset replaces the drawn seal)
         $sy = 596;
         if (!empty($d['sealImage'])) {
-            $p->image($d['sealImage'], $cx - 62, $sy - 62, 124, 124, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['sealImage'], $cx - 62, $sy - 62, 124, 124, ['fit' => 'contain']);
         } else {
             $p->polygon([[$cx - 34, $sy + 30], [$cx - 6, $sy + 36], [$cx - 22, $sy + 108], [$cx - 36, $sy + 92], [$cx - 56, $sy + 98]], ['fill' => $T['ribbon']]);
             $p->polygon([[$cx + 34, $sy + 30], [$cx + 6, $sy + 36], [$cx + 22, $sy + 108], [$cx + 36, $sy + 92], [$cx + 56, $sy + 98]], ['fill' => $T['ribbon'], 'opacity' => 0.92]);
@@ -109,7 +109,7 @@ final class Certificate
         foreach (array_slice($sigs, 0, 2) as $i => $s) {
             $x = $slots[$i] ?? $slots[0];
             if (!empty($s['signatureImage'])) {
-                $p->image($s['signatureImage'], $x + 40, 610, 160, 38, ['fit' => 'contain']);
+                Kit::safeImage($p, $s['signatureImage'], $x + 40, 610, 160, 38, ['fit' => 'contain']);
             } elseif (!empty($s['signature'])) {
                 $p->text($s['signature'], $x + 120, 640, ['align' => 'center', 'font' => 'Pinyon Script', 'size' => 38, 'color' => $T['accent']]);
             }

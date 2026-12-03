@@ -52,6 +52,11 @@ class Folio
 
     /** @var array<string,mixed> */
     public array $options;
+    /** @var array{preset:string,validation:string,pagination:string,onOverflow:string,missingFont:string} */
+    public array $docOptions;
+    /** @var string[] Warnings recorded by this document (validation, overflow, missing font). */
+    public array $warnings = [];
+    public bool $overflowed = false;
     public FontRegistry $fonts;
     public TextLayout $layout;
     /** @var array{fontFamily:string,fontSize:float|int,color:string,lineHeight:float} */
@@ -61,14 +66,20 @@ class Folio
     /** @var Page[] */
     public array $pages = [];
     private int $id = 0;
+    /** Process-wide document sequence (mirrors the JS engine's module-level `docSeq`). */
+    private static int $docSeq = 0;
+    private int $docId = 0;
 
     /**
-     * @param array{size?:string|array{0:float,1:float}|array{width:float,height:float},orientation?:string,margin?:float|int|array,background?:string,defaults?:array,kerning?:bool,defaultFonts?:bool,fontRegistry?:FontRegistry,title?:string,author?:string,subject?:string,keywords?:string,creator?:string} $o
+     * @param array{size?:string|array{0:float,1:float}|array{width:float,height:float},orientation?:string,margin?:float|int|array,background?:string,defaults?:array,kerning?:bool,defaultFonts?:bool,fontRegistry?:FontRegistry,title?:string,author?:string,subject?:string,keywords?:string,creator?:string,preset?:string,validation?:string,pagination?:string,onOverflow?:string,missingFont?:string} $o
      */
     public function __construct(array $o = [])
     {
         $this->options = $o;
+        $this->docOptions = DocOptions::resolve($o);
+        $this->docId = ++self::$docSeq;
         $this->fonts = $o['fontRegistry'] ?? new FontRegistry(); // pass a shared registry to avoid re-parsing fonts per document
+        $this->fonts->missingFont = $this->docOptions['missingFont'];
         $this->layout = new TextLayout($this->fonts, ($o['kerning'] ?? null) !== false);
         $this->defaults = array_merge(
             ['fontFamily' => 'sans-serif', 'fontSize' => 14, 'color' => '#1a1a1a', 'lineHeight' => 1.35],
@@ -84,9 +95,36 @@ class Folio
         }
     }
 
+    /**
+     * Unique id for a gradient / pattern / clip definition. Scoped to the
+     * document (mirrors the JS engine's `_uid()` → `lg{docId}-{n}`), so two
+     * documents embedded in one HTML page never collide on `lg1` — the
+     * certificate-gold-steals-the-header bug.
+     */
     public function uid(string $p): string
     {
-        return $p . (++$this->id);
+        return $p . $this->docId . '-' . (++$this->id);
+    }
+
+    /** Warnings recorded by this document, including missing-font warnings from its registry. */
+    public function warnings(): array
+    {
+        return [...$this->warnings, ...$this->fonts->warnings];
+    }
+
+    public function isOverflowed(): bool
+    {
+        return $this->overflowed;
+    }
+
+    public function addWarning(string $message): void
+    {
+        $this->warnings[] = $message;
+    }
+
+    public function markOverflowed(): void
+    {
+        $this->overflowed = true;
     }
 
     // ---- fonts ------------------------------------------------------------------------------------
@@ -193,7 +231,7 @@ class Folio
      */
     public function addSVGPage(string $svg, array|object|null $data = null): Page
     {
-        $root = El::parse($data ? Binder::bindTemplate($svg, $data) : $svg);
+        $root = El::parse($data ? Binder::bindTemplate($svg, $data, ['strict' => $this->docOptions['validation'] === 'strict']) : $svg);
         if ($root->tag !== 'svg') {
             throw new \RuntimeException('Root element must be <svg>');
         }
@@ -376,8 +414,17 @@ class Folio
     public static function fromTemplate(string $name, array $data = [], array $options = []): static
     {
         $t = self::template($name);
+        $resolved = DocOptions::resolve($options);
+        $warnings = [];
+        // Strict validation rejects NaN / infinite data values; lenient
+        // coerces them to '' with a warning. Nulls stay: they mark
+        // optional fields (logo, signature, …), not bad data.
+        $data = DocOptions::scanData(array_merge($t['sample'] ?? [], $data), $resolved['validation'], $warnings);
         $doc = new static(array_merge($t['docOptions'] ?? [], ['defaultFonts' => ($options['fonts'] ?? null) !== false], $options));
-        ($t['render'])($doc, array_merge($t['sample'] ?? [], $data), $options);
+        $doc->warnings = [...$doc->warnings, ...$warnings];
+        // Hand the templates the resolved options (validation, preset, …)
+        // alongside the caller's own options (theme, …).
+        ($t['render'])($doc, $data, array_merge($resolved, $options));
 
         return $doc;
     }

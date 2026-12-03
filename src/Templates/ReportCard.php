@@ -64,7 +64,7 @@ final class ReportCard
         // a logo image asset replaces the school initial in the header when set
         if (!empty($d['logo'])) {
             $p->rect($L + 6, 30, 52, 52, ['rx' => 10, 'fill' => '#fff']);
-            $p->image($d['logo'], $L + 10, 34, 44, 44, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['logo'], $L + 10, 34, 44, 44, ['fit' => 'contain']);
         } else {
             $p->circle($L + 32, 56, 26, ['fill' => '#fff', 'opacity' => 0.95]);
             $p->text(mb_substr($d['school'], 0, 1, 'UTF-8'), $L + 32, 66, ['align' => 'center', 'font' => 'Playfair Display', 'bold' => true, 'size' => 30, 'color' => $T['accent']]);
@@ -85,8 +85,32 @@ final class ReportCard
             $p->text($k, $x, $y - 8, ['font' => 'Poppins', 'bold' => true, 'size' => 7.5, 'letterSpacing' => 1.6, 'color' => $T['accent2']]);
             $p->text($v, $x, $y + 7, ['font' => 'Poppins', 'size' => 11.5, 'bold' => $i === 0, 'color' => $T['ink']]);
         }
-        // subjects
-        $subs = array_map(fn ($s) => $s + ['total' => $s['ca'] + $s['exam']], $d['subjects']);
+        // subjects — totals are validated here: a non-numeric CA/exam mark,
+        // or a total outside 0–100 (which would derive a bogus grade code),
+        // throws in strict mode and is clamped to 0–100 with a warning in
+        // lenient mode.
+        $validation = $o['validation'] ?? $doc->docOptions['validation'];
+        $subs = array_map(function ($s) use ($validation, $doc) {
+            foreach (['ca', 'exam'] as $f) {
+                if (!is_numeric($s[$f] ?? null)) {
+                    if ($validation === 'strict') {
+                        throw new \RuntimeException('Folio validation error: report-card subject "' . ($s['name'] ?? '?') . '" has a non-numeric ' . $f . ' mark');
+                    }
+                    $doc->addWarning('Folio validation warning: report-card subject "' . ($s['name'] ?? '?') . '" has a non-numeric ' . $f . ' mark; coerced to 0');
+                    $s[$f] = 0;
+                }
+            }
+            $s['total'] = $s['ca'] + $s['exam'];
+            if ($s['total'] < 0 || $s['total'] > 100) {
+                if ($validation === 'strict') {
+                    throw new \RuntimeException('Folio validation error: report-card subject "' . ($s['name'] ?? '?') . '" total ' . $s['total'] . ' is outside 0–100 (bad grade code)');
+                }
+                $doc->addWarning('Folio validation warning: report-card subject "' . ($s['name'] ?? '?') . '" total ' . $s['total'] . ' is outside 0–100; clamped');
+                $s['total'] = max(0, min(100, $s['total']));
+            }
+
+            return $s;
+        }, $d['subjects']);
         $rows = array_map(function ($s) {
             $g = self::gradeOf($s['total']);
 

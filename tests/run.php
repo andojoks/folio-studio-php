@@ -10,6 +10,7 @@ date_default_timezone_set('UTC');
 require __DIR__ . '/bootstrap.php';
 
 use Folio\Binder;
+use Folio\DocOptions;
 use Folio\Builder\Canvas;
 use Folio\Builder\Page;
 use Folio\El;
@@ -367,6 +368,30 @@ check('bind/filter-corpus', function () use ($DIFF) {
     }
 });
 
+check('bind/array-index', function () {
+    // JS smoke §3b: array-index paths (signatories[0].name, companyLines[0],
+    // billTo.lines[2]) must resolve — a plain split('.') left
+    // 'signatories[0]' as one key, which never exists.
+    $doc = Folio::fromSVG(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="794" height="1123">' .
+        '<text x="50" y="100" font-size="24">{{signatories[0].name}}</text>' .
+        '<text x="50" y="140" font-size="24">{{signatories[1].role}}</text>' .
+        '<text x="50" y="180" font-size="24">{{companyLines[0]}}</text>' .
+        '<text x="50" y="220" font-size="24">{{billTo.lines[2]}}</text></svg>',
+        [
+            'signatories' => [['name' => 'Dr. Helena Okoro', 'role' => 'Principal'], ['name' => 'Prof. Daniel Mbeki', 'role' => 'Head of Mathematics']],
+            'companyLines' => ['27 Independence Road', 'Yaoundé, Cameroon'],
+            'billTo' => ['lines' => ['Meridian Education Network', 'Attn: Accounts Payable', '8 Boulevard de la Liberté']],
+        ],
+        ['defaultFonts' => true],
+    );
+    $svg = $doc->toSVG(0, ['textMode' => 'text']);
+    foreach (['Dr. Helena Okoro', 'Head of Mathematics', '27 Independence Road', '8 Boulevard de la Liberté'] as $v) {
+        ok("bind/array-index-$v", str_contains($svg, $v), "missing $v");
+    }
+    eq('bind/array-index-direct', Binder::bind('{{a[1]}} {{o.b[0].c}}', ['a' => [9, 8], 'o' => ['b' => [['c' => 'X']]]]), '8 X');
+});
+
 // -------------------------------------------------------------- Font ---
 
 $fontFiles = ['Lora-Regular.ttf', 'Lora-Bold.ttf', 'Poppins-Regular.ttf', 'Poppins-Bold.ttf', 'PlayfairDisplay-Italic.ttf', 'Cinzel-Bold.ttf', 'GreatVibes-Regular.ttf', 'PinyonScript-Regular.ttf'];
@@ -658,8 +683,15 @@ check('builder/shapes', function () {
     eq('builder/text-anchor-bad', $p->text('t', 0, 0, ['align' => 'justify'])->attrs['text-anchor'], 'start');
     eq('builder/baseline', $p->text('t', 0, 0, ['baseline' => 'middle'])->attrs['dominant-baseline'], 'central');
     eq('builder/baseline-raw', $p->text('t', 0, 0, ['baseline' => 'foo'])->attrs['dominant-baseline'], 'foo');
-    eq('builder/grad-uid', $p->linearGradient(['red', 'blue']), 'url(#lg1)');
-    eq('builder/rgrad-uid', $p->radialGradient(['red', 'blue']), 'url(#rg2)');
+    // Gradient ids are scoped to the document (lg{docId}-{n}, mirroring the
+    // JS engine's _uid): two documents never share an id, so two SVGs
+    // embedded in one page cannot collide.
+    $g1 = $p->linearGradient(['red', 'blue']);
+    ok('builder/grad-uid', (bool) preg_match('/^url\(#lg\d+-\d+\)$/', $g1), $g1);
+    $g2 = $p->radialGradient(['red', 'blue']);
+    ok('builder/rgrad-uid', (bool) preg_match('/^url\(#rg\d+-\d+\)$/', $g2), $g2);
+    $other = testDoc()->addPage()->linearGradient(['red', 'blue']);
+    ok('builder/grad-uid-unique', $other !== $g1, "$other vs $g1");
 });
 throws('builder/textblock-width', function () {
     testDoc()->addPage()->textBlock('x', ['x' => 0, 'y' => 0, 'width' => 0]);
@@ -806,7 +838,14 @@ check('builder/page', function () {
     $layers = array_map(fn ($c) => $c->attrs['data-layer'] ?? '?', array_filter($p->tree()->children, fn ($c) => $c instanceof El && isset($c->attrs['data-layer'])));
     eq('builder/layer-order', array_values($layers), ['background', 'main', 'overlay']);
     eq('builder/bg-order', $p->getLayer('background')->order, -1000);
-    eq('builder/uid', [testDoc()->uid('x'), testDoc()->uid('x')], ['x1', 'x1']);
+    // uid() is per-document (x{docId}-{n}): two documents get different
+    // ids, one document gets an incrementing counter.
+    $d1 = testDoc();
+    $d2 = testDoc();
+    ok('builder/uid-unique', $d1->uid('x') !== $d2->uid('x'));
+    $u1 = $d1->uid('x');
+    $u2 = $d1->uid('x');
+    ok('builder/uid-counter', (bool) preg_match('/^x\d+-(\d+)$/', $u1, $m1) && (bool) preg_match('/^x\d+-(\d+)$/', $u2, $m2) && (int) $m2[1] === (int) $m1[1] + 1, "$u1 vs $u2");
 });
 
 // -------------------------------------------------------------- Folio ---
@@ -964,8 +1003,12 @@ check('templates/register', function () {
 });
 // Image assets: a logo given as an embedded data: URI renders an <image> in
 // the SVG, and so does a logo given as an external URL (fetched and embedded
-// by Canvas::image; the URL parts are skipped, not failed, when the fetch
-// cannot run — no network or allow_url_fopen off).
+// by Canvas::image). A logo that cannot be loaded — an unreachable remote
+// URL offline, a missing file — is SKIPPED, not failed (Kit::safeImage
+// guards every template image call): the document still renders, without
+// that asset. Verified by running Folio::fromTemplate('report-card',
+// ['logo' => 'https://127.0.0.1:9/nope.png']) offline: before the guard it
+// threw "Cannot fetch remote image"; with the guard it renders.
 check('templates/image-assets', function () use ($FIX) {
     $uri = 'data:image/png;base64,' . base64_encode(file_get_contents($FIX . 'rgb8.png'));
     $svg = Folio::fromTemplate('report-card', ['logo' => $uri])->toSVG();
@@ -983,6 +1026,14 @@ check('templates/image-assets', function () use ($FIX) {
     } catch (Throwable) {
         // skipped without network
     }
+    // Deterministic skip (no network involved): a missing local file renders
+    // the document without the logo. The same guard covers an unreachable
+    // remote URL (verified manually offline with the proxy cleared:
+    // https://127.0.0.1:9/nope.png renders without <image>); it is not
+    // asserted here because a remote fetch through the sandbox egress proxy
+    // can stall the suite for the socket timeout.
+    $noFile = Folio::fromTemplate('report-card', ['logo' => '/nonexistent/folio-test-logo.png'])->toSVG();
+    ok('templates/image-assets-skip-missing', !str_contains($noFile, '<image'));
 });
 // Custom themes: a theme object passed as ['theme' => [...]] merges over the
 // named preset (Kit::theme), so the builder can define its own themes.
@@ -1033,7 +1084,8 @@ check('spec/paint', function () {
     $p = testDoc()->addPage();
     eq('spec/paint-null', Spec::paintOf($p, null), 'none');
     eq('spec/paint-solid', Spec::paintOf($p, ['type' => 'solid', 'color' => '#abc']), '#abc');
-    eq('spec/paint-grad', Spec::paintOf($p, ['type' => 'linear', 'angle' => 90, 'stops' => [['o' => 0, 'c' => '#000'], ['o' => 1, 'c' => '#fff']]]), 'url(#lg1)');
+    $grad = Spec::paintOf($p, ['type' => 'linear', 'angle' => 90, 'stops' => [['o' => 0, 'c' => '#000'], ['o' => 1, 'c' => '#fff']]]);
+    ok('spec/paint-grad', (bool) preg_match('/^url\(#lg\d+-\d+\)$/', $grad), $grad);
 });
 
 function specProject(): array
@@ -1083,6 +1135,180 @@ check('spec/rotate', function () {
     ok('spec/rotate-opacity', str_contains($ser, 'opacity="0.5"'));
 });
 
+// ------------------------------------------- Spec: path / pattern / radial (P1-43) ---
+
+check('spec/constructors-path', function () {
+    $e = Spec::newElement('path');
+    eq('spec/path-defaults', [$e['type'], $e['name'], $e['w'], $e['h'], $e['d'], $e['ow'], $e['oh']], ['path', 'Path', 120, 120, '', 120, 120]);
+    $t = Spec::newElement('text', ['text' => ['content' => 'Hi']]);
+    eq('spec/text-deepmerge', [$t['text']['content'], $t['text']['font'], $t['text']['size']], ['Hi', 'Poppins', 26]);
+    eq('spec/project-assets', Spec::newProject()['assets'], []);
+});
+
+check('spec/differential', function () {
+    // Round-trip a project containing the four cases the PHP Spec used to
+    // drop or misrender vs js/model.js: a path element, a points polygon,
+    // a pattern paint and a radial gradient with cx/cy/r. The JS behaviour
+    // (read from folio-studio-builder/js/model.js) is: path/polygon-points
+    // are drawn inside a group mapping the stored bbox (ow/oh) onto x/y/w/h;
+    // pattern paints replay their tile items via c.pattern(); radial
+    // gradients pass cx/cy/r through.
+    $proj = [
+        'name' => 'Diff', 'width' => 400, 'height' => 300,
+        'pages' => [[
+            'id' => 'p1', 'background' => ['type' => 'solid', 'color' => '#ffffff'],
+            'elements' => [
+                array_merge(Spec::newElement('path'), ['id' => 'e-path', 'x' => 10, 'y' => 10, 'w' => 60, 'h' => 60, 'ow' => 120, 'oh' => 120, 'd' => 'M0 0 L120 120 L0 120 Z']),
+                array_merge(Spec::newElement('polygon'), ['id' => 'e-poly', 'x' => 100, 'y' => 10, 'w' => 80, 'h' => 40, 'ow' => 80, 'oh' => 40, 'points' => [[0, 0], [80, 0], [40, 40]]]),
+                array_merge(Spec::newElement('rect'), ['id' => 'e-pat', 'x' => 10, 'y' => 100, 'w' => 100, 'h' => 50,
+                    'fill' => ['type' => 'pattern', 'w' => 10, 'h' => 10, 'items' => [
+                        ['tag' => 'rect', 'attrs' => ['x' => 0, 'y' => 0, 'width' => 5, 'height' => 5, 'fill' => '#000']],
+                        ['tag' => 'circle', 'attrs' => ['cx' => 8, 'cy' => 8, 'r' => 2, 'fill' => '#f00']],
+                    ]]]),
+                array_merge(Spec::newElement('rect'), ['id' => 'e-rad', 'x' => 150, 'y' => 100, 'w' => 100, 'h' => 50,
+                    'fill' => ['type' => 'radial', 'cx' => '30%', 'cy' => '40%', 'r' => '70%', 'stops' => [['o' => 0, 'c' => '#fff'], ['o' => 1, 'c' => '#000']]]]),
+            ],
+        ]],
+    ];
+    $r = Spec::buildDoc($proj, [], ['defaultFonts' => true]);
+    $svg = $r['doc']->toSVG(0, ['textMode' => 'text']);
+    ok('spec/diff-path', str_contains($svg, '<path d="M0 0 L120 120 L0 120 Z"'), 'path element must render its d');
+    ok('spec/diff-path-scale', str_contains($svg, 'translate(10 10) scale(0.5 0.5)'), 'path group must map the stored bbox onto x/y/w/h');
+    ok('spec/diff-poly', str_contains($svg, '<polygon points="0 0 80 0 40 40"'), 'points polygon must render its points');
+    ok('spec/diff-poly-scale', str_contains($svg, 'translate(100 10) scale(1 1)'), 'points polygon group must map its bbox');
+    ok('spec/diff-pattern', str_contains($svg, '<pattern') && str_contains($svg, '<rect') && str_contains($svg, '<circle'), 'pattern paint must replay its tile items');
+    ok('spec/diff-pattern-url', (bool) preg_match('/fill="url\(#pt\d+-\d+\)"/', $svg), 'pattern fill must be a url(#pt..) reference');
+    ok('spec/diff-radial', (bool) preg_match('/<radialGradient[^>]*cx="30%"[^>]*cy="40%"[^>]*r="70%"/', $svg), 'radial gradient must keep cx/cy/r');
+    // paintOf fallbacks: pattern with no items, radial with no stops, unknown type.
+    $p = testDoc()->addPage();
+    ok('spec/paint-pattern-empty', (bool) preg_match('/^url\(#pt\d+-\d+\)$/', Spec::paintOf($p, ['type' => 'pattern', 'w' => 8, 'h' => 8, 'items' => []])));
+    ok('spec/paint-radial-nostops', (bool) preg_match('/^url\(#rg\d+-\d+\)$/', Spec::paintOf($p, ['type' => 'radial', 'stops' => []])));
+    eq('spec/paint-unknown', Spec::paintOf($p, ['type' => 'weird', 'color' => '#123']), '#123');
+});
+
+// ------------------------------------------------------- Document options ---
+
+check('options/presets', function () {
+    eq('options/default', DocOptions::resolve(), ['preset' => 'strict', 'validation' => 'strict', 'pagination' => 'auto', 'onOverflow' => 'error', 'missingFont' => 'error']);
+    eq('options/lenient', DocOptions::resolve(['preset' => 'lenient']), ['preset' => 'lenient', 'validation' => 'lenient', 'pagination' => 'auto', 'onOverflow' => 'warn', 'missingFont' => 'warn']);
+    eq('options/single-page', DocOptions::resolve(['preset' => 'single-page']), ['preset' => 'single-page', 'validation' => 'strict', 'pagination' => 'off', 'onOverflow' => 'error', 'missingFont' => 'error']);
+    eq('options/draft', DocOptions::resolve(['preset' => 'draft']), ['preset' => 'draft', 'validation' => 'lenient', 'pagination' => 'off', 'onOverflow' => 'clip', 'missingFont' => 'warn']);
+    eq('options/override', DocOptions::resolve(['preset' => 'draft', 'onOverflow' => 'error']), ['preset' => 'draft', 'validation' => 'lenient', 'pagination' => 'off', 'onOverflow' => 'error', 'missingFont' => 'warn']);
+});
+throws('options/bad-preset', fn () => DocOptions::resolve(['preset' => 'nope']), 'unknown preset');
+throws('options/bad-enum', fn () => DocOptions::resolve(['pagination' => 'sometimes']), 'pagination must be one of');
+
+check('options/validation', function () {
+    throws('options/nan-strict', fn () => Folio::fromTemplate('invoice', ['x' => NAN]), 'validation error');
+    $lenient = Folio::fromTemplate('invoice', ['x' => NAN], ['preset' => 'lenient']);
+    ok('options/nan-lenient', count($lenient->pages) === 1 && count(array_filter($lenient->warnings(), fn ($w) => str_contains($w, 'NaN'))) === 1);
+    // Strict Spec validation: a text element without text.content throws;
+    // lenient renders it empty with a warning.
+    $bad = ['name' => 'V', 'width' => 200, 'height' => 200, 'pages' => [['id' => 'p', 'elements' => [
+        array_merge(Spec::newElement('text'), ['id' => 'e', 'text' => ['font' => 'Poppins']]),
+    ]]]];
+    throws('options/missing-content-strict', fn () => Spec::buildDoc($bad, [], ['defaultFonts' => true]), 'missing required field "text.content"');
+    $lr = Spec::buildDoc($bad, [], ['defaultFonts' => true, 'preset' => 'lenient']);
+    ok('options/missing-content-lenient', count($lr['warnings']) === 1 && str_contains($lr['warnings'][0], 'text.content'));
+    // Wrong-typed geometry: strict throws, lenient coerces.
+    $badNum = ['name' => 'V', 'width' => 200, 'height' => 200, 'pages' => [['id' => 'p', 'elements' => [
+        array_merge(Spec::newElement('rect'), ['id' => 'e', 'x' => 'left']),
+    ]]]];
+    throws('options/bad-geometry-strict', fn () => Spec::buildDoc($badNum, [], ['defaultFonts' => true]), 'must be a number');
+    $ln = Spec::buildDoc($badNum, [], ['defaultFonts' => true, 'preset' => 'lenient']);
+    ok('options/bad-geometry-lenient', $ln['measured']['e']['w'] === 220);
+    // Bad grade codes: report-card total outside 0–100, transcript grade 'Z'.
+    throws('options/grade-total-strict', fn () => Folio::fromTemplate('report-card', ['subjects' => [['name' => 'Maths', 'ca' => 90, 'exam' => 80]]]), 'outside 0–100');
+    $lg = Folio::fromTemplate('report-card', ['subjects' => [['name' => 'Maths', 'ca' => 90, 'exam' => 80]]], ['preset' => 'lenient']);
+    ok('options/grade-total-lenient', count(array_filter($lg->warnings(), fn ($w) => str_contains($w, 'outside 0–100'))) === 1);
+    throws('options/grade-code-strict', fn () => Folio::fromTemplate('transcript', ['semesters' => [['name' => 'S1', 'courses' => [['CS101', 'Intro', 3, 'Z']]]]]), 'bad grade code');
+    $tg = Folio::fromTemplate('transcript', ['semesters' => [['name' => 'S1', 'courses' => [['CS101', 'Intro', 3, 'Z']]]]], ['preset' => 'lenient']);
+    ok('options/grade-code-lenient', count(array_filter($tg->warnings(), fn ($w) => str_contains($w, 'bad grade code'))) === 1);
+});
+
+check('options/missing-font', function () use ($FONTS) {
+    $reg = testRegistry($FONTS);
+    $reg->missingFont = 'error';
+    throws('options/missing-font-error', fn () => $reg->resolve('NoSuchFamily'), 'missing font');
+    $reg2 = testRegistry($FONTS);
+    eq('options/missing-font-warn', $reg2->resolve('NoSuchFamily')->family, 'Poppins');
+    ok('options/missing-font-warn-log', count($reg2->warnings) === 1 && str_contains($reg2->warnings[0], 'NoSuchFamily'));
+    // Through a document: the strict default throws, lenient warns + falls back.
+    throws('options/doc-missing-font-error', fn () => (new Folio(['defaultFonts' => true]))->measureText('hi', ['font' => 'NoSuchFamily']), 'missing font');
+    $d = new Folio(['defaultFonts' => true, 'preset' => 'lenient']);
+    $d->measureText('hi', ['font' => 'NoSuchFamily']);
+    ok('options/doc-missing-font-warn', count(array_filter($d->warnings(), fn ($w) => str_contains($w, 'NoSuchFamily'))) === 1);
+});
+
+check('options/pagination-move', function () {
+    // A short text block that starts too low moves whole to a fresh page.
+    $proj = ['name' => 'M', 'width' => 400, 'height' => 300, 'pages' => [['id' => 'p1', 'elements' => [
+        array_merge(Spec::newElement('text'), ['id' => 'e1', 'x' => 10, 'y' => 285, 'w' => 200,
+            'text' => ['content' => 'Moved down', 'font' => 'Poppins', 'size' => 16, 'weight' => 400, 'italic' => false, 'align' => 'left', 'lineHeight' => 1.3, 'letterSpacing' => 0, 'transform' => 'none', 'underline' => false, 'valign' => 'top']]),
+    ]]]];
+    $r = Spec::buildDoc($proj, [], ['defaultFonts' => true]);
+    eq('options/pagination-move-pages', count($r['doc']->pages), 2);
+    ok('options/pagination-move-p1', !str_contains($r['doc']->toSVG(0, ['textMode' => 'text']), 'Moved down'));
+    ok('options/pagination-move-p2', str_contains($r['doc']->toSVG(1, ['textMode' => 'text']), 'Moved down'));
+    ok('options/pagination-move-clean', !$r['overflowed'] && $r['warnings'] === []);
+});
+
+check('options/pagination-table', function () {
+    // A long table paginates: rows continue onto a second page, header repeats.
+    $rows = [];
+    for ($i = 1; $i <= 30; $i++) {
+        $rows[] = ['a' => "Row $i", 'b' => (string) $i, 'c' => '$1.00'];
+    }
+    $proj = ['name' => 'T', 'width' => 400, 'height' => 300, 'pages' => [['id' => 'p1', 'elements' => [
+        array_merge(Spec::newElement('table'), ['id' => 'e1', 'x' => 10, 'y' => 10, 'w' => 380, 'rows' => $rows,
+            'columns' => [['key' => 'a', 'title' => 'Item', 'width' => '2*', 'align' => 'left'], ['key' => 'b', 'title' => 'Qty', 'width' => 60, 'align' => 'center'], ['key' => 'c', 'title' => 'Price', 'width' => 80, 'align' => 'right']]]),
+    ]]]];
+    $r = Spec::buildDoc($proj, [], ['defaultFonts' => true]);
+    ok('options/pagination-table-pages', count($r['doc']->pages) >= 2, count($r['doc']->pages) . ' pages');
+    $all = implode('', array_map(fn ($i) => $r['doc']->toSVG($i, ['textMode' => 'text']), array_keys($r['doc']->pages)));
+    ok('options/pagination-table-first', str_contains($all, 'Row 1'));
+    ok('options/pagination-table-last', str_contains($all, 'Row 30'));
+    ok('options/pagination-table-header', substr_count($all, 'Item') >= 2, 'header should repeat on the continuation page');
+});
+
+check('options/pagination-text-split', function () {
+    // A text block taller than the page splits across pages.
+    $text = trim(str_repeat('The quick brown fox jumps over the lazy dog. ', 40)) . ' ENDMARKER';
+    $proj = ['name' => 'S', 'width' => 400, 'height' => 300, 'pages' => [['id' => 'p1', 'elements' => [
+        array_merge(Spec::newElement('text'), ['id' => 'e1', 'x' => 10, 'y' => 10, 'w' => 300,
+            'text' => ['content' => $text, 'font' => 'Poppins', 'size' => 16, 'weight' => 400, 'italic' => false, 'align' => 'left', 'lineHeight' => 1.3, 'letterSpacing' => 0, 'transform' => 'none', 'underline' => false, 'valign' => 'top']]),
+    ]]]];
+    $r = Spec::buildDoc($proj, [], ['defaultFonts' => true]);
+    ok('options/pagination-split-pages', count($r['doc']->pages) >= 2, count($r['doc']->pages) . ' pages');
+    $p1 = $r['doc']->toSVG(0, ['textMode' => 'text']);
+    $p2 = $r['doc']->toSVG(1, ['textMode' => 'text']);
+    ok('options/pagination-split-p1', str_contains($p1, 'quick brown fox'));
+    ok('options/pagination-split-p2', str_contains($p2, 'lazy dog'));
+    $last = $r['doc']->toSVG(count($r['doc']->pages) - 1, ['textMode' => 'text']);
+    ok('options/pagination-split-tail', str_contains($last, 'ENDMARKER'));
+    ok('options/pagination-split-not-dup', !str_contains($p1, 'ENDMARKER'), 'the tail must not also be on page 1');
+});
+
+check('options/overflow-modes', function () {
+    $tall = ['name' => 'O', 'width' => 400, 'height' => 300, 'pages' => [['id' => 'p1', 'elements' => [
+        array_merge(Spec::newElement('rect'), ['id' => 'e1', 'x' => 10, 'y' => 10, 'w' => 100, 'h' => 500]),
+    ]]]];
+    // single-page preset: pagination off + onOverflow error -> throws.
+    throws('options/overflow-single-page', fn () => Spec::buildDoc($tall, [], ['defaultFonts' => true, 'preset' => 'single-page']), 'Folio overflow');
+    // pagination off + warn: renders what fits, warns, marks overflowed.
+    $w = Spec::buildDoc($tall, [], ['defaultFonts' => true, 'preset' => 'lenient']);
+    eq('options/overflow-warn-pages', count($w['doc']->pages), 1);
+    ok('options/overflow-warn-flag', $w['overflowed'] && $w['doc']->isOverflowed());
+    ok('options/overflow-warn-log', count(array_filter($w['warnings'], fn ($x) => str_contains($x, 'overflow'))) === 1);
+    // pagination off + clip: clips silently, no warning, not marked.
+    $c = Spec::buildDoc($tall, [], ['defaultFonts' => true, 'preset' => 'draft']);
+    eq('options/overflow-clip-pages', count($c['doc']->pages), 1);
+    ok('options/overflow-clip-clean', !$c['overflowed'] && $c['warnings'] === []);
+    // Even with pagination on, a single unbreakable element taller than a
+    // page is governed by onOverflow.
+    throws('options/overflow-unbreakable', fn () => Spec::buildDoc($tall, [], ['defaultFonts' => true]), 'Folio overflow');
+});
+
 // ----------------------------------------------------------------- Kit ---
 
 eq('kit/initials', Kit::initials('Amara Nkemelu'), 'AN');
@@ -1100,7 +1326,11 @@ eq('kit/money-inf', Kit::money(INF), '$∞');
 eq('kit/star-count', count(Kit::starPoints(0, 0, 10, 5, 6)), 12);
 check('kit/gold', function () {
     $p = testDoc()->addPage();
-    eq('kit/gold', Kit::goldGradient($p), 'url(#lg1)');
+    $g = Kit::goldGradient($p);
+    ok('kit/gold', (bool) preg_match('/^url\(#lg\d+-\d+\)$/', $g), $g);
+    // Two documents' gold gradients must not share an id (the
+    // certificate-gold-steals-the-header bug).
+    ok('kit/gold-unique', Kit::goldGradient(testDoc()->addPage()) !== $g);
 });
 
 // ------------------------------------------------------------- Laravel ---

@@ -70,7 +70,7 @@ final class Transcript
             if ($first) {
                 // a logo image asset sits centred above the institution name when set
                 if (!empty($d['logo'])) {
-                    $p->image($d['logo'], $W / 2 - 50, 20, 100, 36, ['fit' => 'contain']);
+                    Kit::safeImage($p, $d['logo'], $W / 2 - 50, 20, 100, 36, ['fit' => 'contain']);
                 }
                 $p->text(mb_strtoupper($d['institution'], 'UTF-8'), $W / 2, 64, ['align' => 'center', 'font' => 'Cinzel', 'bold' => true, 'size' => 24, 'letterSpacing' => 3, 'color' => $T['accent']]);
                 $p->text($d['office'], $W / 2, 86, ['align' => 'center', 'font' => 'Lora', 'italic' => true, 'size' => 13, 'color' => $T['accent2']]);
@@ -105,11 +105,21 @@ final class Transcript
         $totCredits = 0;
         $totPoints = 0;
         $rows = [];
+        $validation = $o['validation'] ?? $doc->docOptions['validation'];
         foreach ($d['semesters'] as $s) {
             $rows[] = ['_span' => $s['name'], '_fill' => $T['accent'], '_style' => ['color' => '#fff', 'fontSize' => 10, 'letterSpacing' => 1]];
             $c = 0;
             $pts = 0;
             foreach ($s['courses'] as [$code, $title, $cr, $g]) {
+                // A grade code outside the A–F scale throws in strict mode
+                // and is treated as F (0 points) with a warning in lenient mode.
+                if (!isset(self::POINTS[$g])) {
+                    if ($validation === 'strict') {
+                        throw new \RuntimeException('Folio validation error: transcript course "' . $code . '" has bad grade code "' . Fmt::jsString($g) . '" (expected A–F)');
+                    }
+                    $doc->addWarning('Folio validation warning: transcript course "' . $code . '" has bad grade code "' . Fmt::jsString($g) . '"; treated as F');
+                    $g = 'F';
+                }
                 $c += $cr;
                 $pts += $cr * self::POINTS[$g];
                 $rows[] = [$code, $title, $cr, $g, Fmt::toFixed($cr * self::POINTS[$g], 1)];
@@ -153,13 +163,13 @@ final class Transcript
         $sealGold = Kit::goldGradient($page);
         // a seal image asset replaces the drawn seal when set
         if (!empty($d['sealImage'])) {
-            $page->image($d['sealImage'], $page->width - 120 - 46, $y + 60 - 46, 92, 92, ['fit' => 'contain']);
+            Kit::safeImage($page, $d['sealImage'], $page->width - 120 - 46, $y + 60 - 46, 92, 92, ['fit' => 'contain']);
         } else {
             self::seal($page, $page->width - 120, $y + 60, 46, $sealGold);
         }
         // a signature image asset replaces the script signature when set
         if (!empty($d['registrarSignatureImage'])) {
-            $page->image($d['registrarSignatureImage'], $L, $y + 22, 180, 40, ['fit' => 'contain']);
+            Kit::safeImage($page, $d['registrarSignatureImage'], $L, $y + 22, 180, 40, ['fit' => 'contain']);
         } else {
             $page->text($d['registrar'], $L, $y + 66, ['font' => 'Pinyon Script', 'size' => 34, 'color' => $T['accent']]);
         }

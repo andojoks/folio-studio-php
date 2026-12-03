@@ -192,7 +192,12 @@ final class Binder
 
             return is_array($top) ? ($top['this'] ?? null) : null;
         }
-        $keys = explode('.', $path);
+        // Split into segments: dotted keys and [index] parts, so array paths
+        // such as signatories[0].name and companyLines[0] resolve (a plain
+        // split('.') leaves 'signatories[0]' as one key, which never exists).
+        // Mirrors the JS engine's lookup() in src/bind.js.
+        preg_match_all('/([^.[\]]+)|\[(\d+)\]/', $path, $m, PREG_SET_ORDER);
+        $keys = array_map(fn ($mm) => (($mm[1] ?? '') !== '') ? $mm[1] : ($mm[2] ?? ''), $m);
         for ($i = count($scopes) - 1; $i >= 0; $i--) {
             $cur = $scopes[$i];
             $ok = true;
@@ -320,7 +325,7 @@ final class Binder
     }
 
     /** @param array<int,mixed> $nodes */
-    private static function render(array $nodes, array $scopes): string
+    private static function render(array $nodes, array $scopes, bool $strict = false): string
     {
         $out = '';
         foreach ($nodes as $n) {
@@ -328,6 +333,9 @@ final class Binder
                 $out .= $n;
             } elseif (isset($n['raw'])) {
                 $v = self::evalExpr($n['raw'], $scopes);
+                if ($strict && $v === null) {
+                    throw new \RuntimeException('Folio validation error: missing data for placeholder {{{' . $n['raw'] . '}}}');
+                }
                 $out .= $v ?? '';
             } elseif (($n['kind'] ?? null) === 'each') {
                 $list = self::evalExpr($n['expr'], $scopes) ?? [];
@@ -344,18 +352,21 @@ final class Binder
                     if (is_object($item)) {
                         $extra = get_object_vars($item);
                     }
-                    $out .= self::render($n['kids'], [...$scopes, array_merge($extra, ['this' => $item, '@index' => $i, '@number' => $i + 1])]);
+                    $out .= self::render($n['kids'], [...$scopes, array_merge($extra, ['this' => $item, '@index' => $i, '@number' => $i + 1])], $strict);
                     $i++;
                 }
             } elseif (($n['kind'] ?? null) === 'if') {
                 $v = self::evalExpr($n['expr'], $scopes);
                 $show = self::jsTruthy($v) && !(is_array($v) && count($v) === 0);
-                $out .= self::render($show ? $n['kids'] : ($n['else'] ?? []), $scopes);
+                $out .= self::render($show ? $n['kids'] : ($n['else'] ?? []), $scopes, $strict);
             } elseif (isset($n['expr'])) {
                 if (str_starts_with($n['expr'], '@')) {
                     $out .= self::lookup($n['expr'], $scopes) ?? '';
                 } else {
                     $v = self::evalExpr($n['expr'], $scopes);
+                    if ($strict && $v === null) {
+                        throw new \RuntimeException('Folio validation error: missing data for placeholder {{' . $n['expr'] . '}}');
+                    }
                     $out .= El::escapeText($v ?? '');
                 }
             }
@@ -368,23 +379,27 @@ final class Binder
      * Bind data into a template string.
      *
      * @param array<string,mixed>|object $data
+     * @param array{strict?:bool} $o Pass ['strict' => true] (or use a Folio
+     *   with validation 'strict') to throw on a placeholder whose data is
+     *   missing instead of rendering it empty.
      */
-    public static function bind(string $src, array|object $data): string
+    public static function bind(string $src, array|object $data, array $o = []): string
     {
         if (is_object($data)) {
             $data = get_object_vars($data);
         }
 
-        return self::render(self::parse($src), [$data]);
+        return self::render(self::parse($src), [$data], !empty($o['strict']));
     }
 
     /**
      * Alias of {@see bind()} matching the JS engine's export name.
      *
      * @param array<string,mixed>|object $data
+     * @param array{strict?:bool} $o
      */
-    public static function bindTemplate(string $src, array|object $data): string
+    public static function bindTemplate(string $src, array|object $data, array $o = []): string
     {
-        return self::bind($src, $data);
+        return self::bind($src, $data, $o);
     }
 }

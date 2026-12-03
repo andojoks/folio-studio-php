@@ -1,0 +1,6 @@
+# Keep test weight out of the Packagist tarball: the whole suite is the
+# zero-dependency tests/run.php, plus diff corpora and .mjs reference
+# scripts that are only useful in the repo itself.
+/tests export-ignore
+/examples export-ignore
+/.github export-ignore

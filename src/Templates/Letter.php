@@ -57,7 +57,7 @@ final class Letter
         // letterhead — a logo image sits left of the organisation name when set
         $headX = !empty($d['logo']) ? $L + 126 : $L;
         if (!empty($d['logo'])) {
-            $p->image($d['logo'], $L, 36, 110, 34, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['logo'], $L, 36, 110, 34, ['fit' => 'contain']);
         }
         $p->text($d['org'], $headX, 74, ['font' => 'Playfair Display', 'size' => 28, 'bold' => true, 'color' => $T['accent']]);
         $p->text($d['tagline'], $headX, 94, ['font' => 'Poppins', 'size' => 8.5, 'letterSpacing' => 2.2, 'color' => $T['accent2'], 'bold' => true]);
@@ -87,7 +87,7 @@ final class Letter
         $p->text($d['closing'], $L, $y, ['font' => 'Lora', 'size' => 12.5, 'color' => $T['text']]);
         // a signature image asset replaces the script signature when set
         if (!empty($d['signatureImage'])) {
-            $p->image($d['signatureImage'], $L, $y + 14, 150, 44, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['signatureImage'], $L, $y + 14, 150, 44, ['fit' => 'contain']);
         } else {
             $p->text($d['signature'], $L, $y + 58, ['font' => 'Pinyon Script', 'size' => 42, 'color' => $T['accent']]);
         }

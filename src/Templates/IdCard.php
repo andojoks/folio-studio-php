@@ -64,7 +64,7 @@ final class IdCard
         // initial in a circle otherwise.
         if (!empty($d['logo'])) {
             $p->rect(10, 11, 40, 40, ['rx' => 8, 'fill' => '#fff']);
-            $p->image($d['logo'], 13, 14, 34, 34, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['logo'], 13, 14, 34, 34, ['fit' => 'contain']);
         } else {
             $p->circle(30, 31, 17, ['fill' => '#fff']);
             $p->text(mb_substr(Kit::initials($d['org']), 0, 1, 'UTF-8'), 30, 39, ['align' => 'center', 'font' => 'Playfair Display', 'bold' => true, 'size' => 22, 'color' => $T['a']]);
@@ -78,14 +78,14 @@ final class IdCard
         $ph = 92;
         $p->rect($px - 3, $py - 3, $pw + 6, $ph + 6, ['rx' => 8, 'fill' => $p->linearGradient([$T['a'], $T['b']], ['angle' => 135])]);
         if (!empty($d['photo'])) {
-            $p->image($d['photo'], $px, $py, $pw, $ph, ['fit' => 'cover', 'clip' => 6]);
+            Kit::safeImage($p, $d['photo'], $px, $py, $pw, $ph, ['fit' => 'cover', 'clip' => 6]);
         } else {
             $p->rect($px, $py, $pw, $ph, ['rx' => 6, 'fill' => '#e2e8f0']);
             $p->circle($px + $pw / 2, $py + 34, 18, ['fill' => '#94a3b8']);
             $p->path('M' . ($px + 8) . ' ' . ($py + $ph) . ' C' . ($px + 10) . ' ' . ($py + 60) . ' ' . ($px + $pw - 10) . ' ' . ($py + 60) . ' ' . ($px + $pw - 8) . ' ' . ($py + $ph) . ' Z', ['fill' => '#94a3b8']);
         }
         if (!empty($d['signatureImage'])) {
-            $p->image($d['signatureImage'], $px, 170, $pw, 16, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['signatureImage'], $px, 170, $pw, 16, ['fit' => 'contain']);
         }
         $p->line($px, 188, $px + $pw, 188, ['stroke' => '#94a3b8', 'strokeWidth' => 0.7]);
         $p->text('HOLDER', $px + $pw / 2, 195, ['align' => 'center', 'font' => 'Poppins', 'size' => 5, 'letterSpacing' => 1, 'color' => $T['muted']]);
@@ -114,7 +114,7 @@ final class IdCard
         $p->text($d['id'], $W - 96, 164, ['align' => 'center', 'font' => 'Poppins', 'size' => 7, 'letterSpacing' => 2, 'color' => $T['ink']]);
         // issuing-authority signature at the bottom
         if (!empty($d['authoritySignatureImage'])) {
-            $p->image($d['authoritySignatureImage'], 22, 172, 110, 16, ['fit' => 'contain']);
+            Kit::safeImage($p, $d['authoritySignatureImage'], 22, 172, 110, 16, ['fit' => 'contain']);
         }
         $p->line(22, 188, 132, 188, ['stroke' => '#94a3b8', 'strokeWidth' => 0.7]);
         $p->text('AUTHORISED SIGNATORY', 77, 195, ['align' => 'center', 'font' => 'Poppins', 'size' => 5, 'letterSpacing' => 1, 'color' => $T['muted']]);

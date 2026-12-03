@@ -42,6 +42,25 @@ final class Kit
         );
     }
 
+    /**
+     * Place an optional image asset (logo, photo, signature…). Unlike
+     * Canvas::image(), a source that cannot be loaded — a remote URL that
+     * cannot be fetched offline, a missing file, unrecognised bytes — is
+     * skipped instead of failing the whole document: the template renders
+     * without that asset. Returns the <image> element, or null when skipped.
+     *
+     * @param string|array<int> $src
+     * @param array<string,mixed> $o
+     */
+    public static function safeImage(Canvas $c, string|array $src, float|int $x, float|int $y, float|int|null $w, float|int|null $h, array $o = []): ?\Folio\El
+    {
+        try {
+            return $c->image($src, $x, $y, $w, $h, $o);
+        } catch (\RuntimeException) {
+            return null;
+        }
+    }
+
     /** n-point star / scalloped seal polygon. */
     public static function starPoints(float $cx, float $cy, float $r1, float $r2, int $n): array
     {

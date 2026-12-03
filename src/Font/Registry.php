@@ -22,6 +22,18 @@ class Registry
     private array $cache = [];
 
     /**
+     * What happens when a requested family is not registered at all:
+     * 'warn' (default for the registry itself) falls back to a registered
+     * font and records a warning; 'error' throws. Folio sets this from
+     * the document options (`missingFont`, see DocOptions); the strict
+     * preset uses 'error'.
+     */
+    public string $missingFont = 'warn';
+
+    /** @var string[] Warnings recorded by resolve() in 'warn' mode. */
+    public array $warnings = [];
+
+    /**
      * Register a font file.
      *
      * @param string $family Family name to register under
@@ -134,14 +146,22 @@ class Registry
         $cands = $this->cache[$key] ?? null;
         if ($cands === null) {
             $cands = [];
+            $matched = false;
             foreach (self::parseFamilyList((string) $familyList) as $n) {
                 $fs = $this->inFamily($n);
                 if (count($fs)) {
+                    $matched = true;
                     $b = $this->best($fs, $weight, $style);
                     if (!in_array($b, $cands, true)) {
                         $cands[] = $b;
                     }
                 }
+            }
+            if (!$matched) {
+                if ($this->missingFont === 'error') {
+                    throw new \RuntimeException('Folio missing font: family "' . (string) $familyList . '" (weight ' . $weight . ', style ' . $style . ') is not registered');
+                }
+                $this->warnings[] = 'Folio missing font warning: family "' . (string) $familyList . '" is not registered; fell back to a registered font';
             }
             if (count($cands) === 0) {
                 $fb = $this->inFamily('sans-serif');
