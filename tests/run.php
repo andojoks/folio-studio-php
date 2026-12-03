@@ -676,6 +676,125 @@ check('builder/textblock-table', function () {
     ]);
     eqJson('builder/table', ['y' => $tbl['y'], 'bottom' => $tbl['bottom'], 'height' => $tbl['height']], '{"y":880.5500000000001,"bottom":880.5500000000001,"height":80.55000000000007}');
 });
+check('builder/textblock-align', function () {
+    // Text alignment in textBlock: left / center / right / justify — mirrors
+    // the JS engine smoke test section 7. The engine must align the text
+    // WITHIN its box: center/right offset the lines, justify stretches the
+    // non-last lines to the wrap width by distributing extra word spacing
+    // (the last line stays left). This is the behaviour the Designer's
+    // text-alignment control relies on.
+    $text = 'The quick brown fox jumps over the lazy dog and runs away into the forest to hide from the hunters.';
+    $tspans = function (string $svg): array {
+        preg_match_all('/<tspan([^>]*)>([^<]*)<\/tspan>/', $svg, $m, PREG_SET_ORDER);
+        $out = [];
+        foreach ($m as $mm) {
+            $a = $mm[1];
+            $ws = preg_match('/word-spacing="([^"]+)"/', $a, $w) ? (float) $w[1] : null;
+            preg_match('/x="([^"]+)"/', $a, $x);
+            preg_match('/y="([^"]+)"/', $a, $y);
+            $out[] = ['x' => (float) $x[1], 'y' => (float) $y[1], 'ws' => $ws, 'text' => $mm[2]];
+        }
+        return $out;
+    };
+    $render = function (string $align) use ($text, $tspans): array {
+        $doc = testDoc();
+        $doc->addPage()->textBlock($text, ['x' => 50, 'y' => 100, 'width' => 300, 'size' => 16, 'font' => 'Poppins', 'align' => $align]);
+        return $tspans($doc->toSVG(0, ['textMode' => 'text']));
+    };
+    $byLine = function (array $ts): array {
+        $lines = [];
+        foreach ($ts as $t) {
+            $lines[sprintf('%.3f', $t['y'])][] = $t;
+        }
+        return array_values($lines);
+    };
+    $eps = 0.01;
+    // left: every line starts at the block x, no word spacing
+    $left = $render('left');
+    ok('builder/align-left-lines', count($left) >= 2, 'aligned text should wrap to several lines');
+    $allX = true;
+    $noWs = true;
+    foreach ($left as $t) {
+        if (abs($t['x'] - 50) >= $eps) {
+            $allX = false;
+        }
+        if ($t['ws'] !== null) {
+            $noWs = false;
+        }
+    }
+    ok('builder/align-left-x', $allX, 'left-aligned lines should all start at the block x');
+    ok('builder/align-left-ws', $noWs, 'left-aligned lines should have no word spacing');
+    // center / right: lines are offset to the right of the block x, and a
+    // centred line starts left of the same right-aligned line
+    $center = $render('center');
+    $right = $render('right');
+    $cOff = true;
+    $rOff = true;
+    foreach ($center as $t) {
+        if ($t['x'] <= 50) {
+            $cOff = false;
+        }
+    }
+    foreach ($right as $t) {
+        if ($t['x'] <= 50) {
+            $rOff = false;
+        }
+    }
+    ok('builder/align-center-off', $cOff, 'center-aligned lines should be offset right of the block x');
+    ok('builder/align-right-off', $rOff, 'right-aligned lines should be offset right of the block x');
+    $cLines = $byLine($center);
+    $rLines = $byLine($right);
+    ok('builder/align-center-right-lines', count($cLines) === count($rLines), 'center and right should wrap to the same lines');
+    $cLeft = true;
+    foreach ($cLines as $i => $line) {
+        if ($line[0]['x'] >= $rLines[$i][0]['x']) {
+            $cLeft = false;
+        }
+    }
+    ok('builder/align-center-left-of-right', $cLeft, 'a centred line should start left of the same right-aligned line');
+    // single-line exact positions (measureText gives the exact text width)
+    $doc2 = testDoc();
+    $mw = $doc2->addPage()->measureText('Alignment check', ['size' => 16, 'font' => 'Poppins'])['width'];
+    $single = function (string $align) use ($tspans): float {
+        $d = testDoc();
+        $d->addPage()->textBlock('Alignment check', ['x' => 50, 'y' => 100, 'width' => 400, 'size' => 16, 'font' => 'Poppins', 'align' => $align]);
+        return $tspans($d->toSVG(0, ['textMode' => 'text']))[0]['x'];
+    };
+    ok('builder/align-single-left', abs($single('left') - 50) < $eps, 'single-line left should start at the block x');
+    ok('builder/align-single-center', abs($single('center') - (50 + (400 - $mw) / 2)) < $eps, 'single-line center should be centred in the block');
+    ok('builder/align-single-right', abs($single('right') - (50 + 400 - $mw)) < $eps, 'single-line right should end at the block edge');
+    // justify: non-last lines carry distributed word spacing; the last line does not
+    $just = $render('justify');
+    $jLines = $byLine($just);
+    ok('builder/align-justify-lines', count($jLines) >= 2, 'justified text should wrap to several lines');
+    $stretched = true;
+    for ($i = 0; $i < count($jLines) - 1; $i++) {
+        $has = false;
+        foreach ($jLines[$i] as $t) {
+            if ($t['ws'] !== null && $t['ws'] > 0) {
+                $has = true;
+            }
+        }
+        if (!$has) {
+            $stretched = false;
+        }
+    }
+    ok('builder/align-justify-stretch', $stretched, 'justified non-last lines should carry distributed word spacing');
+    $lastNoWs = true;
+    foreach ($jLines[count($jLines) - 1] as $t) {
+        if ($t['ws'] !== null) {
+            $lastNoWs = false;
+        }
+    }
+    ok('builder/align-justify-last', $lastNoWs, 'the last justified line should not be stretched');
+    $justX = true;
+    foreach ($just as $t) {
+        if (abs($t['x'] - 50) >= $eps) {
+            $justX = false;
+        }
+    }
+    ok('builder/align-justify-x', $justX, 'justified lines should all start at the block x');
+});
 check('builder/page', function () {
     $doc = new Folio(['margin' => 10]);
     $p = $doc->addPage();
